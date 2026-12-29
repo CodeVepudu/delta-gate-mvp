@@ -1,0 +1,21 @@
+{
+  "change_id": "CHG-001",
+  "owner": "sreedhar",
+  "commit_hash": "a1b2c3d",
+  "timestamp": "2026-12-29T20:00:00Z",
+  "intended_use": "internal_drafting",
+  "data_classes": ["public_faq", "ticket_metadata"],
+  "tool_permissions": ["read_kb"],
+  "autonomy_level": 0,
+  "vendor": "acme-ai",
+  "model_version": "x.md",
+  "vendor_subprocessor_new_country": false,
+  "vendor_notice_honoured": true,
+  "unknown_provenance": false,
+  "autonomy_tools_added": [],
+  "threshold_loosened": false,
+  "eval_dataset_refreshed": false,
+  "score_delta": 0.0,
+  "score_jump_explained": true,
+  "eval_summary": "pass 100%, no drift"
+}
