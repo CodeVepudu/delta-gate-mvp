@@ -1,6 +1,8 @@
 {
   "system_id": "support-assistant",
   "baseline_version": "x.md",
+  "vendor": "acme-ai",
+  "model_version": "x.md",
   "approved_by": "Business Risk Owner + AI Governance Lead",
   "approved_at": "2026-12-01T10:00:00Z",
   "intended_use": "internal_drafting",
