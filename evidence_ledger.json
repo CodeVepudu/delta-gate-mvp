@@ -1,18 +1,29 @@
 [
   {
-    "recorded_at": "2026-12-29T20:11:12.462590+00:00",
-    "record_hash": "8479fe8eef41",
+    "recorded_at": "2026-12-29T21:00:54.410712+00:00",
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "owner": "sreedhar",
     "commit_hash": "a1b2c3d",
     "eval_summary": "pass 100%, no drift",
-    "human_ping": false,
+    "baseline_hash": "30cd3cdf799b553e1c6516b02b062b6f44bd8aa4cc0c6f6e26127827703a63d4",
+    "candidate_hash": "f41a476439bf9613409d3e90b78b06a8fbff78d792a94e6822915961d2aa9ba3",
+    "telemetry": {},
     "change_id": "CHG-001",
     "lane": "LOG_ONLY",
     "authority": "AUTO_LEDGER",
+    "authorities": [
+      "AUTO_LEDGER"
+    ],
     "expiry_days": null,
+    "expiry_date": null,
     "retest_rule": "Include in Friday weekly digest.",
     "reasons": [
       "Matches approved baseline envelope."
-    ]
+    ],
+    "findings": [],
+    "human_ping": false,
+    "reviewer_minutes_estimate": 0,
+    "cumulative_small_changes": 0,
+    "record_hash": "b15ebeb171e6502b5801604a7bcfcb5c0f5e32fb0723e1bca5e6df37415c4a07"
   }
 ]
