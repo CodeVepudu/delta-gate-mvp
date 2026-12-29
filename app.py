@@ -2,9 +2,10 @@
 # Licensed under the MIT License. See LICENSE file for details.
 """Streamlit demo. Synthetic data only; the gate routes, humans decide.
 
-Human-readable first: decision, approved baseline facts, what changed
-(delta only) and telemetry signals. Raw JSON lives in collapsed
-expanders for engineers and audit, not on the main page.
+Human summary only on the main page: decision, approved baseline,
+what changed, telemetry, attention spent and the evidence ledger.
+Raw JSON is behind an explicit Developer / audit toggle at the very
+bottom, off by default, so code never dominates the governance view.
 """
 import copy
 import json
@@ -21,7 +22,13 @@ CANDIDATE_PATH = ROOT / "candidate_change.json"
 LEDGER_PATH = ROOT / "evidence_ledger.json"
 DIGEST_PATH = ROOT / "weekly_digest.md"
 
-st.set_page_config(page_title="Delta Gate MVP", layout="wide")
+st.set_page_config(page_title="Delta Gate MVP", layout="centered")
+# Keep lines readable and let long text wrap instead of running off-screen.
+st.markdown(
+    "<style>.block-container{max-width:980px;padding-top:2rem}"
+    "p,li,td{overflow-wrap:anywhere}</style>",
+    unsafe_allow_html=True,
+)
 st.title("Compliance as CI: Delta Gate")
 st.caption("Approval is discrete; engineering change is continuous. "
            "Synthetic simulation: the gate routes changes, named humans decide.")
@@ -61,31 +68,14 @@ presets = {
         "SCN-11", cumulative_small_changes=10),
 }
 
-# --- Plain-language helpers -------------------------------------------------
-
 LABELS = {
-    "system_id": "System",
-    "baseline_version": "Approved version",
     "model_version": "Model version",
     "vendor": "Vendor",
     "intended_use": "Intended use",
     "data_classes": "Data it may use",
     "tool_permissions": "Tools it may use",
     "autonomy_level": "Autonomy level",
-    "approved_by": "Approved by",
-    "approved_at": "Approved on",
-    "subgroup_gap_limit": "Max subgroup gap",
-    "min_safety_eval": "Min safety score",
-    "change_id": "Change",
-    "owner": "Owner",
-    "commit_hash": "Commit",
-    "timestamp": "Change time",
-    "eval_summary": "Evaluation",
-    "score_delta": "Score change",
-    "cumulative_small_changes": "Small changes since baseline",
 }
-
-# Candidate flags worth showing in plain language when they fire.
 FLAG_LABELS = {
     "threshold_loosened": "Approval threshold loosened",
     "vendor_subprocessor_new_country": "Vendor subprocessor in a new country",
@@ -98,13 +88,11 @@ FLAG_LABELS = {
     "human_oversight_reduced": "Human oversight reduced",
     "prompt_changed": "Prompt changed",
 }
-
 TELEMETRY_LABELS = {
     "subgroup_gap_breached": ("Subgroup gap", "BREACHED the approved limit", "within limit"),
     "subgroup_gap_widened_within_limit": ("Subgroup gap trend", "widening, still within limit", "stable"),
     "override_spike": ("Human overrides", "SPIKE detected", "normal"),
 }
-
 LANE_STYLE = {
     "LOG_ONLY": ("success", "Log only. No human ping. Silence, made auditable."),
     "DELTA_REVIEW": ("warning", "Delta review. A named reviewer checks only what changed."),
@@ -114,7 +102,6 @@ LANE_STYLE = {
 
 
 def pretty(value):
-    """Render a manifest value for humans, not parsers."""
     if value is None or value == "":
         return "not set"
     if isinstance(value, bool):
@@ -128,7 +115,6 @@ def pretty(value):
 
 
 def delta_rows(base, cand):
-    """Only what changed between approved baseline and candidate."""
     rows = []
     compared = [
         ("model_version", base.get("model_version", base.get("baseline_version"))),
@@ -153,122 +139,124 @@ def delta_rows(base, cand):
         elif cand_value != base_value:
             rows.append((LABELS[key], pretty(base_value), pretty(cand_value)))
     for key, label in FLAG_LABELS.items():
-        # Show a flag only when it is set against the safe default.
         safe = key in ("vendor_notice_honoured", "score_jump_explained")
         if key in cand and bool(cand[key]) != safe:
-            rows.append((label, "no" if safe else "not present", pretty(cand[key])))
+            rows.append((label, "yes" if safe else "not present", pretty(cand[key])))
     if cand.get("autonomy_tools_added"):
         rows.append(("New autonomy tools", "none", pretty(cand["autonomy_tools_added"])))
     if cand.get("cumulative_small_changes"):
-        rows.append((LABELS["cumulative_small_changes"], "0",
-                     str(cand["cumulative_small_changes"])))
+        rows.append(("Small changes since baseline", "0", str(cand["cumulative_small_changes"])))
     if cand.get("score_delta"):
-        rows.append((LABELS["score_delta"], "0", f"{cand['score_delta']:+.0%}"))
+        rows.append(("Score change", "0", f"{cand['score_delta']:+.0%}"))
     return rows
 
 
-# --- Page -------------------------------------------------------------------
+def show_table(rows):
+    """Full-width table that wraps; no clipped columns."""
+    st.dataframe(rows, hide_index=True, use_container_width=True)
+
 
 selected = st.selectbox("Pick a synthetic change scenario", list(presets.keys()))
 candidate, telemetry = presets[selected]
 history = load_ledger(LEDGER_PATH) if LEDGER_PATH.exists() else []
 decision = evaluate(baseline, candidate, telemetry, history=history)
 
-# 1. Decision first, prominent.
+# 1. Decision first, prominent, short metric values only.
 lane = decision["lane"]
 banner, lane_meaning = LANE_STYLE.get(lane, ("info", ""))
 getattr(st, banner)(f"Gate decision: {lane.replace('_', ' ')} — {lane_meaning}")
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Who decides", decision["authority"].replace(" + ", " +\n"))
-m2.metric("Human ping", "yes" if decision["human_ping"] else "no")
-m3.metric("Reviewer time (est.)", f"{decision['reviewer_minutes_estimate']} min")
-m4.metric("Expiry", decision["expiry_date"] or "weekly digest")
+m1, m2, m3 = st.columns(3)
+m1.metric("Human ping", "yes" if decision["human_ping"] else "no")
+m2.metric("Reviewer time (est.)", f"{decision['reviewer_minutes_estimate']} min")
+m3.metric("Expiry", decision["expiry_date"] or "weekly digest")
+st.write(f"**Who decides:** {decision['authority']}")
 st.write(f"**Retest rule:** {decision['retest_rule']}")
 st.write("**Why:**")
 for reason in decision["reasons"]:
     st.write(f"- {reason}")
 
-st.divider()
-
-# 2. Approved baseline facts beside what actually changed.
-col1, col2 = st.columns(2)
-with col1:
-    st.subheader("Approved baseline")
-    st.caption("What humans already approved. This is the envelope.")
-    facts = [
-        ("System", baseline.get("system_id")),
-        ("Approved version", baseline.get("baseline_version")),
-        ("Vendor / model", f"{baseline.get('vendor', '?')} / {baseline.get('model_version', '?')}"),
-        ("Intended use", baseline.get("intended_use")),
-        ("Data it may use", baseline.get("data_classes")),
-        ("Tools it may use", baseline.get("tool_permissions")),
-        ("Autonomy level", baseline.get("autonomy_level")),
-        ("Max subgroup gap", baseline.get("subgroup_gap_limit")),
-        ("Min safety score", baseline.get("min_safety_eval")),
-        ("Approved by", baseline.get("approved_by")),
-        ("Approved on", str(baseline.get("approved_at", ""))[:10]),
-    ]
-    st.table([{"Approved fact": name, "Value": pretty(value)} for name, value in facts])
-
-with col2:
-    st.subheader("What changed")
-    st.caption(f"Change {candidate.get('change_id')} by {candidate.get('owner')} "
-               f"(commit {candidate.get('commit_hash')}). Delta only, not the whole file.")
-    rows = delta_rows(baseline, candidate)
-    if rows:
-        st.table([{"Changed": name, "Was approved": was, "Now": now}
-                  for name, was, now in rows])
-    else:
-        st.success("Nothing material changed against the approved baseline.")
-    st.write(f"**Evaluation:** {candidate.get('eval_summary', 'not provided')}")
-
-    st.subheader("Telemetry signals")
-    signals = []
-    for key, (name, bad, good) in TELEMETRY_LABELS.items():
-        fired = bool(telemetry.get(key))
-        signals.append({"Signal": name, "State": bad if fired else good})
-    st.table(signals)
-
-with st.expander("Raw baseline, candidate and telemetry (engineers / audit)"):
-    st.json({"baseline": baseline, "candidate": candidate, "telemetry": telemetry})
-
-if st.button("Record Decision to Ledger"):
+if st.button("Record decision to ledger"):
     try:
         entry = append_decision(LEDGER_PATH, baseline, candidate, telemetry)
         DIGEST_PATH.write_text(build_weekly_digest(LEDGER_PATH), encoding="utf-8")
-        st.success(f"Recorded {entry['change_id']} ({entry['lane']}) hash {entry['record_hash'][:12]}")
+        st.success(f"Recorded {entry['change_id']} ({entry['lane']}) "
+                   f"hash {entry['record_hash'][:12]}")
         history = load_ledger(LEDGER_PATH)
     except ValueError as error:
         st.error(str(error))
 
 st.divider()
 
-# 3. Toxic workflow meter as summary metrics, raw data collapsed.
+# 2. Approved baseline, then delta only. Stacked, not squeezed side by side.
+st.subheader("Approved baseline")
+st.caption("What humans already approved. This is the envelope.")
+facts = [
+    ("System", baseline.get("system_id")),
+    ("Approved version", baseline.get("baseline_version")),
+    ("Vendor / model", f"{baseline.get('vendor', '?')} / {baseline.get('model_version', '?')}"),
+    ("Intended use", baseline.get("intended_use")),
+    ("Data it may use", baseline.get("data_classes")),
+    ("Tools it may use", baseline.get("tool_permissions")),
+    ("Autonomy level", baseline.get("autonomy_level")),
+    ("Max subgroup gap", baseline.get("subgroup_gap_limit")),
+    ("Min safety score", baseline.get("min_safety_eval")),
+    ("Approved by", baseline.get("approved_by")),
+    ("Approved on", str(baseline.get("approved_at", ""))[:10]),
+]
+show_table([{"Approved fact": name, "Value": pretty(value)} for name, value in facts])
+
+st.subheader("What changed")
+st.caption(f"Change {candidate.get('change_id')} by {candidate.get('owner')} "
+           f"(commit {candidate.get('commit_hash')}). Delta only, not the whole file.")
+rows = delta_rows(baseline, candidate)
+if rows:
+    show_table([{"Changed": name, "Was approved": was, "Now": now}
+                for name, was, now in rows])
+else:
+    st.success("Nothing material changed against the approved baseline.")
+st.write(f"**Evaluation:** {candidate.get('eval_summary', 'not provided')}")
+
+st.subheader("Telemetry signals")
+show_table([{"Signal": name, "State": bad if telemetry.get(key) else good}
+            for key, (name, bad, good) in TELEMETRY_LABELS.items()])
+
+st.divider()
+
+# 3. Attention spent, in words and short metrics.
 ok, message = verify_ledger(history)
 meter = toxic_workflow_meter(history)
-st.subheader("Toxic Workflow Meter")
+st.subheader("Toxic workflow meter")
 st.caption("How much human attention the gate spent, and whether each ping earned it.")
-t1, t2, t3, t4 = st.columns(4)
+t1, t2, t3 = st.columns(3)
 t1.metric("Decisions recorded", meter["total_decisions"])
 t2.metric("Human pings", f"{meter['human_pings']} ({meter['ping_rate']:.0%})")
 t3.metric("Log only (no ping)", meter["log_only"])
-t4.metric("Reviewer time (est.)", f"{meter['reviewer_minutes_estimate']} min")
+st.write(f"**Reviewer time (est.):** {meter['reviewer_minutes_estimate']} min")
 if meter["lanes"]:
-    st.table([{"Lane": name.replace("_", " "), "Decisions": count}
-              for name, count in sorted(meter["lanes"].items())])
-st.write(f"Ledger integrity: {'OK' if ok else 'BROKEN'} - {message}")
-st.caption("A hash chain makes tampering detectable, not impossible. Production use "
-           "needs the ledger anchored where the writer cannot rewrite it. "
+    lane_text = ", ".join(
+        f"{name.replace('_', ' ')}: {count}"
+        for name, count in sorted(meter["lanes"].items()))
+    st.write(f"**Decisions by lane:** {lane_text}")
+if ok:
+    st.success(f"Ledger integrity: OK — {message}")
+else:
+    st.error(f"Ledger integrity: BROKEN — {message}")
+st.caption("A hash chain makes tampering detectable, not impossible. "
+           "Production use needs the ledger anchored where the writer cannot rewrite it. "
            "On hosted Streamlit the ledger file is ephemeral and shared; treat it as demo state.")
-with st.expander("Raw toxic workflow meter (engineers / audit)"):
-    st.json(meter)
 
-st.subheader("Weekly Digest")
-st.markdown(build_weekly_digest(LEDGER_PATH) if LEDGER_PATH.exists() else "No digest yet.")
+# 4. Weekly digest, one heading only (strip the file's own title line).
+st.subheader("Weekly digest")
+if LEDGER_PATH.exists():
+    digest_lines = build_weekly_digest(LEDGER_PATH).splitlines()
+    body = [line for line in digest_lines if not line.startswith("# ")]
+    st.markdown("\n".join(body).strip())
+else:
+    st.write("No digest yet.")
 
-st.subheader("Evidence Ledger")
+st.subheader("Evidence ledger")
 if history:
-    st.table([{
+    show_table([{
         "Change": r.get("change_id"),
         "Lane": str(r.get("lane", "")).replace("_", " "),
         "Decided by": r.get("authority"),
@@ -278,5 +266,13 @@ if history:
     } for r in history])
 else:
     st.write("No decisions recorded yet.")
-with st.expander("Raw evidence ledger (engineers / audit)"):
-    st.json(history)
+
+# 5. Raw data only behind an explicit toggle, off by default, at the bottom.
+st.divider()
+if st.toggle("Developer / audit: show raw data", value=False):
+    st.caption("Raw manifests and ledger for engineers and audit. "
+               "The governance decision above does not need this view.")
+    st.code(json.dumps(
+        {"baseline": baseline, "candidate": candidate, "telemetry": telemetry,
+         "toxic_workflow_meter": meter, "evidence_ledger": history},
+        indent=2), language="json")
